@@ -19,23 +19,20 @@ st.title("Order sourcing simulator")
 with st.sidebar.form("config"):
     st.header("Configuration")
 
-    st.markdown("**Space and orders**")
+    st.markdown("**Simulation space**")
     c1, c2 = st.columns(2)
     x_max = c1.number_input("x_max (km)", 1.0, 1000.0, 20.0, 1.0)
     y_max = c2.number_input("y_max (km)", 1.0, 1000.0, 10.0, 1.0)
     n_cols = c1.number_input("grid columns", 1, 200, 40, 1)
     n_rows = c2.number_input("grid rows", 1, 200, 20, 1)
-    n_orders = c1.number_input("orders", 1, 100_000, 2000, 100)
-    seed = c2.number_input("seed", 0, 2**31 - 1, 42, 1)
 
-    st.markdown("**Cost weights**")
+    st.markdown("**Costs settings**")
     c1, c2 = st.columns(2)
     w_distance = c1.number_input("distance", 0.0, 1000.0, 1.0, 0.1)
     w_fulfilment = c2.number_input("fulfilment", 0.0, 1000.0, 1.0, 0.1)
     w_utilisation = c1.number_input("utilisation", 0.0, 1000.0, 1.0, 0.1)
     util_steepness = c2.number_input("util. steepness", 0.0, 50.0, 10.0, 0.5)
     catchment_bonus = c1.number_input("catchment bonus", 0.0, 1000.0, 3.0, 0.5)
-    boundary_x = c2.number_input("boundary x", 0.0, 1000.0, 12.0, 0.5)
 
     st.markdown("**Store A**")
     a = dict(x=4.0, y=3.0, capacity=2300, fixed_cost=10, pick_rate_per_hour=210, hourly_cost=30)
@@ -56,6 +53,14 @@ with st.sidebar.form("config"):
     b_fixed = cb2.number_input("B: fixed cost", 0.0, 1e6, float(b["fixed_cost"]), 1.0)
     b_rate = cb1.number_input("B: pick rate (units/h)", 1.0, 1e6, float(b["pick_rate_per_hour"]), 5.0)
     b_hourly = cb2.number_input("B: hourly cost", 0.0, 1e6, float(b["hourly_cost"]), 1.0)
+
+    st.markdown("**Catchment**")
+    boundary_x = st.number_input("boundary x", 0.0, 1000.0, 12.0, 0.5)
+
+    st.markdown("**Orders**")
+    c1, c2 = st.columns(2)
+    n_orders = c1.number_input("number of orders", 1, 100_000, 2000, 100)
+    seed = c2.number_input("random seed", 0, 2**31 - 1, 42, 1)
 
     run = st.form_submit_button("Run simulation", type="primary")
 
