@@ -7,11 +7,6 @@ import pandas as pd
 from scipy.stats import nbinom
 
 
-def distance_cost(dist) -> float:
-    cost_per_km = 0.2
-    return 10 + cost_per_km * dist
-
-
 @dataclass
 class StoreSpec:
     name: str
@@ -21,6 +16,8 @@ class StoreSpec:
     fixed_cost: float             # fixed cost per order (handover, loading, staging, etc.)
     pick_rate_per_hour: float     # units picked per hour
     hourly_cost: float            # cost per hour of picking
+    distance_fixed_cost: float = 10.0   # fixed delivery cost per order
+    distance_cost_per_km: float = 0.2   # delivery cost per km
 
     def __post_init__(self):
         if self.pick_rate_per_hour <= 0:
@@ -30,11 +27,15 @@ class StoreSpec:
         """Fulfilment cost of `order` at this store: fixed cost + picking time x hourly cost."""
         return self.fixed_cost + self.hourly_cost * order.units / self.pick_rate_per_hour
 
+    def distance_cost(self, dist: float) -> float:
+        """Delivery cost over `dist` km from this store: fixed cost + cost per km x distance."""
+        return self.distance_fixed_cost + self.distance_cost_per_km * dist
+
 
 def default_stores() -> list:
     return [
-        StoreSpec("A", x=4.0, y=3.0, capacity=2300, fixed_cost=10, pick_rate_per_hour=210, hourly_cost=30),
-        StoreSpec("B", x=17.0, y=7.0, capacity=950, fixed_cost=10, pick_rate_per_hour=200, hourly_cost=30),
+        StoreSpec("A", x=5.0, y=5.0, capacity=2000, fixed_cost=10, pick_rate_per_hour=200, hourly_cost=30),
+        StoreSpec("B", x=15.0, y=5.0, capacity=2000, fixed_cost=10, pick_rate_per_hour=200, hourly_cost=30),
     ]
 
 
@@ -70,15 +71,15 @@ class SimConfig:
     # cost weights
     w_distance: float = 1.0       # cost per distance unit (delivery)
     w_fulfilment: float = 1.0     # multiplier on the store fulfilment cost
-    w_utilisation: float = 1.0    # scale of the utilisation penalty
+    w_utilisation: float = 0.0    # scale of the utilisation penalty
 
     util_steepness: float = 10.0   # slope of the linear utilisation penalty C = w_utilisation * util_steepness * gap
 
-    catchment_bonus: float = 3.0  # reward (negative cost) for the store owning the cell
+    catchment_bonus: float = 0.0  # reward (negative cost) for the store owning the cell
 
     stores: list = field(default_factory=default_stores)
 
-    boundary_x: float = 12.0      # x of the vertical line splitting the catchments (between the stores)
+    boundary_x: float = 10.0      # x of the vertical line splitting the catchments (between the stores)
 
     @property
     def cell_w(self) -> float:
@@ -199,7 +200,7 @@ def evaluate_store(order, k: int, loads, cfg: SimConfig, catchment: np.ndarray) 
     sx, sy = cfg.store_xy(s)
 
     dist = math.hypot(order.x - sx, order.y - sy)
-    c_dist = cfg.w_distance * distance_cost(dist)
+    c_dist = cfg.w_distance * s.distance_cost(dist)
 
     c_ful = cfg.w_fulfilment * s.fulfilment_cost(order)
 
@@ -226,6 +227,8 @@ def run_simulation(cfg: SimConfig, orders: pd.DataFrame = None) -> pd.DataFrame:
     names = [s.name for s in cfg.stores]
     loads = [0.0] * n_s
     records = []
+    # separate seeded stream for tie-breaks, so it does not alter the generated orders
+    tie_rng = np.random.default_rng([cfg.seed, 1])
 
     for o in orders.itertuples():
         feasible = [k for k in range(n_s) if loads[k] + 1 <= cfg.stores[k].capacity]
@@ -242,7 +245,9 @@ def run_simulation(cfg: SimConfig, orders: pd.DataFrame = None) -> pd.DataFrame:
         if not feasible:
             rec.update(store_idx=-1, store="REJECTED", rejected=True)
         else:
-            best = min(feasible, key=lambda k: evals[k]["total"])
+            min_cost = min(evals[k]["total"] for k in feasible)
+            tied = [k for k in feasible if evals[k]["total"] == min_cost]
+            best = tied[0] if len(tied) == 1 else int(tie_rng.choice(tied))
             loads[best] += 1
             e = evals[best]
             rec.update(store_idx=best, store=names[best], rejected=False,
