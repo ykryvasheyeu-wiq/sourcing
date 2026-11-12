@@ -4,7 +4,7 @@ import streamlit as st
 import plots
 from sim import SimConfig, StoreSpec, generate_orders, run_simulation, summarise
 
-st.set_page_config(page_title="Order sourcing simulator", layout="wide")
+st.set_page_config(page_title="Order sourcing simulator, v2", layout="wide")
 st.markdown(
     """<style>
     .block-container { padding-top: 2.5rem; }
@@ -35,12 +35,12 @@ with st.sidebar.form("config"):
     catchment_bonus = st.columns(2)[0].number_input("catchment bonus", 0.0, 1000.0, 0.0, 0.5)
 
     st.markdown("**Store A**")
-    a = dict(x=5.0, y=5.0, capacity=2000, fixed_cost=10, pick_rate_per_hour=200, hourly_cost=30,
+    a = dict(x=5.0, y=5.0, capacity=15000, fixed_cost=10, pick_rate_per_hour=200, hourly_cost=0,
              distance_fixed_cost=10.0, distance_cost_per_km=0.2)
     ca1, ca2 = st.columns(2)
     a_x = ca1.number_input("A: X", 0.0, 1000.0, a["x"], 0.5)
     a_y = ca2.number_input("A: Y", 0.0, 1000.0, a["y"], 0.5)
-    a_cap = ca1.number_input("A: Capacity (orders)", 1, 100_000, a["capacity"], 50)
+    a_cap = ca1.number_input("A: Capacity (picking min)", 1, 10_000_000, a["capacity"], 100)
     a_fixed = ca2.number_input("A: Fixed cost", 0.0, 1e6, float(a["fixed_cost"]), 1.0)
     a_rate = ca1.number_input("A: Pick rate (units/h)", 1.0, 1e6, float(a["pick_rate_per_hour"]), 5.0)
     a_hourly = ca2.number_input("A: Hourly cost", 0.0, 1e6, float(a["hourly_cost"]), 1.0)
@@ -48,12 +48,12 @@ with st.sidebar.form("config"):
     a_dist_km = ca2.number_input("A: Delivery cost per km", 0.0, 1e6, float(a["distance_cost_per_km"]), 0.05)
 
     st.markdown("**Store B**")
-    b = dict(x=15.0, y=5.0, capacity=2000, fixed_cost=10, pick_rate_per_hour=200, hourly_cost=30,
+    b = dict(x=15.0, y=5.0, capacity=15000, fixed_cost=10, pick_rate_per_hour=200, hourly_cost=0,
              distance_fixed_cost=10.0, distance_cost_per_km=0.2)
     cb1, cb2 = st.columns(2)
     b_x = cb1.number_input("B: X", 0.0, 1000.0, b["x"], 0.5)
     b_y = cb2.number_input("B: Y", 0.0, 1000.0, b["y"], 0.5)
-    b_cap = cb1.number_input("B: Capacity (orders)", 1, 100_000, b["capacity"], 50)
+    b_cap = cb1.number_input("B: Capacity (picking min)", 1, 10_000_000, b["capacity"], 100)
     b_fixed = cb2.number_input("B: Fixed cost", 0.0, 1e6, float(b["fixed_cost"]), 1.0)
     b_rate = cb1.number_input("B: Pick rate (units/h)", 1.0, 1e6, float(b["pick_rate_per_hour"]), 5.0)
     b_hourly = cb2.number_input("B: Hourly cost", 0.0, 1e6, float(b["hourly_cost"]), 1.0)
@@ -113,7 +113,7 @@ m3.metric("First rejection (h to cutoff)",
           "-" if summary["first_rejection_h"] is None else f"{summary['first_rejection_h']:.1f}")
 
 if summary["n_rejected"]:
-    st.warning(f"{summary['n_rejected']} orders REJECTED (both stores at hard cap). "
+    st.warning(f"{summary['n_rejected']} orders REJECTED (no store has enough picking capacity left). "
                "Consider raising capacity or adjusting weights.")
 
 # ---------------- plots ----------------

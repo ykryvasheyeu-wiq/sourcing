@@ -211,7 +211,7 @@ def fig_load_over_time(results: pd.DataFrame, cfg: SimConfig) -> go.Figure:
         fig.update_xaxes(title_text="hours to cutoff", range=[-cfg.horizon_h, 0], row=1, col=i)
 
     max_cap = max(s.capacity for s in cfg.stores)
-    fig.update_yaxes(range=[0, max_cap * 1.05], title_text="orders (load)", row=1, col=1)
+    fig.update_yaxes(range=[0, max_cap * 1.05], title_text="load (picking min)", row=1, col=1)
     fig.update_layout(height=450, legend=dict(tracegroupgap=30), template="plotly_white",
                       title="Load over time vs capacity and expected load")
     return fig
@@ -343,7 +343,7 @@ def fig_replay(results: pd.DataFrame, cfg: SimConfig, frame_hours: float = 4.0) 
                      constrain="domain", row=1, col=1)
     for i in range(1, n_s + 1):
         fig.update_xaxes(range=[-cfg.horizon_h, 0], title_text="hours to cutoff", row=2, col=i)
-        fig.update_yaxes(range=[0, max_cap * 1.05], title_text="orders (load)" if i == 1 else None,
+        fig.update_yaxes(range=[0, max_cap * 1.05], title_text="load (picking min)" if i == 1 else None,
                          row=2, col=i)
 
     fig.update_layout(

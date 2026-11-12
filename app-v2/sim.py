@@ -12,7 +12,7 @@ class StoreSpec:
     name: str
     x: float                      # store x-coordinate (same units as x_max)
     y: float                      # store y-coordinate
-    capacity: float               # HARD upper bound on the number of orders the store can take
+    capacity: float               # HARD upper bound on cumulative picking minutes the store can take
     fixed_cost: float             # fixed cost per order (handover, loading, staging, etc.)
     pick_rate_per_hour: float     # units picked per hour
     hourly_cost: float            # cost per hour of picking
@@ -27,6 +27,10 @@ class StoreSpec:
         """Fulfilment cost of `order` at this store: fixed cost + picking time x hourly cost."""
         return self.fixed_cost + self.hourly_cost * order.units / self.pick_rate_per_hour
 
+    def picking_minutes(self, units: float) -> float:
+        """Picking minutes needed at this store for an order of `units` units."""
+        return 60.0 * units / self.pick_rate_per_hour
+
     def distance_cost(self, dist: float) -> float:
         """Delivery cost over `dist` km from this store: fixed cost + cost per km x distance."""
         return self.distance_fixed_cost + self.distance_cost_per_km * dist
@@ -34,8 +38,8 @@ class StoreSpec:
 
 def default_stores() -> list:
     return [
-        StoreSpec("A", x=5.0, y=5.0, capacity=2000, fixed_cost=10, pick_rate_per_hour=200, hourly_cost=30),
-        StoreSpec("B", x=15.0, y=5.0, capacity=2000, fixed_cost=10, pick_rate_per_hour=200, hourly_cost=30),
+        StoreSpec("A", x=5.0, y=5.0, capacity=15000, fixed_cost=10, pick_rate_per_hour=200, hourly_cost=0),
+        StoreSpec("B", x=15.0, y=5.0, capacity=15000, fixed_cost=10, pick_rate_per_hour=200, hourly_cost=0),
     ]
 
 
@@ -195,7 +199,7 @@ def generate_orders(cfg: SimConfig) -> pd.DataFrame:
 
 
 def evaluate_store(order, k: int, loads, cfg: SimConfig, catchment: np.ndarray) -> dict:
-    """Cost of allocating `order` to store k, given the current loads."""
+    """Cost of allocating `order` to store k, given the current loads (cumulative picking minutes)."""
     s = cfg.stores[k]
     sx, sy = cfg.store_xy(s)
 
@@ -204,8 +208,9 @@ def evaluate_store(order, k: int, loads, cfg: SimConfig, catchment: np.ndarray) 
 
     c_ful = cfg.w_fulfilment * s.fulfilment_cost(order)
 
-    # utilisation: load (after this order) vs expected cumulative load at time t
-    load_after = loads[k] + 1
+    # utilisation: load in picking minutes (after this order) vs expected cumulative load at time t
+    minutes = s.picking_minutes(order.units)
+    load_after = loads[k] + minutes
     expected_load = s.capacity * float(expected_cdf(order.t_hours, cfg))
     gap = (load_after - expected_load) / s.capacity
     # c_util = cfg.w_utilisation * math.exp(cfg.util_steepness * gap)
@@ -214,12 +219,13 @@ def evaluate_store(order, k: int, loads, cfg: SimConfig, catchment: np.ndarray) 
     c_catch = -cfg.catchment_bonus if catchment[order.row, order.col] == k else 0.0
 
     terms = {"distance": c_dist, "fulfilment": c_ful, "utilisation": c_util, "catchment": c_catch}
-    return {**terms, "total": sum(terms.values()), "distance_km": dist}
+    return {**terms, "total": sum(terms.values()), "distance_km": dist, "minutes": minutes}
 
 
 def run_simulation(cfg: SimConfig, orders: pd.DataFrame = None) -> pd.DataFrame:
     """Online greedy allocation: each order is evaluated once, at placement time.
-    Stores at their hard cap are excluded; if no store can take the order it is rejected."""
+    Load is cumulative picking minutes. A store is excluded if the order's picking minutes at that store
+    would push its load above capacity; if no store can take the order it is rejected."""
     if orders is None:
         orders = generate_orders(cfg)
     catchment = compute_catchment(cfg)
@@ -231,11 +237,12 @@ def run_simulation(cfg: SimConfig, orders: pd.DataFrame = None) -> pd.DataFrame:
     tie_rng = np.random.default_rng([cfg.seed, 1])
 
     for o in orders.itertuples():
-        feasible = [k for k in range(n_s) if loads[k] + 1 <= cfg.stores[k].capacity]
         evals = [evaluate_store(o, k, loads, cfg, catchment) for k in range(n_s)]
+        feasible = [k for k in range(n_s) if loads[k] + evals[k]["minutes"] <= cfg.stores[k].capacity]
 
         rec = {"order_id": o.Index}
         for k in range(n_s):
+            rec[f"minutes_{names[k]}"] = evals[k]["minutes"]
             rec[f"distance_{names[k]}"] = evals[k]["distance_km"]
             rec[f"cost_distance_{names[k]}"] = evals[k]["distance"]
             rec[f"cost_fulfilment_{names[k]}"] = evals[k]["fulfilment"]
@@ -248,9 +255,9 @@ def run_simulation(cfg: SimConfig, orders: pd.DataFrame = None) -> pd.DataFrame:
             min_cost = min(evals[k]["total"] for k in feasible)
             tied = [k for k in feasible if evals[k]["total"] == min_cost]
             best = tied[0] if len(tied) == 1 else int(tie_rng.choice(tied))
-            loads[best] += 1
+            loads[best] += evals[best]["minutes"]
             e = evals[best]
-            rec.update(store_idx=best, store=names[best], rejected=False,
+            rec.update(store_idx=best, store=names[best], rejected=False, picking_minutes=e["minutes"],
                        distance_km=e["distance_km"], cost_distance=e["distance"],
                        cost_fulfilment=e["fulfilment"], cost_utilisation=e["utilisation"],
                        cost_catchment=e["catchment"], cost_total=e["total"])
@@ -269,8 +276,8 @@ def summarise(results: pd.DataFrame, cfg: SimConfig) -> dict:
     per_store = ok.groupby("store").agg(
         orders=("store", "size"), mean_dist=("distance_km", "mean"), mean_cost=("cost_total", "mean"))
     per_store = per_store.reindex([s.name for s in cfg.stores])
-    per_store["final_load"] = [results[f"load_{s.name}"].iloc[-1] for s in cfg.stores]
-    per_store["capacity"] = [s.capacity for s in cfg.stores]
+    per_store["final_load_min"] = [results[f"load_{s.name}"].iloc[-1] for s in cfg.stores]
+    per_store["capacity_min"] = [s.capacity for s in cfg.stores]
     rej = results[results["rejected"]]
     return {
         "n_orders": len(results),
