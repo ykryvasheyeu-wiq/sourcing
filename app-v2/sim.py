@@ -247,7 +247,7 @@ def run_simulation(cfg: SimConfig, orders: pd.DataFrame = None) -> pd.DataFrame:
             rec[f"cost_distance_{names[k]}"] = evals[k]["distance"]
             rec[f"cost_fulfilment_{names[k]}"] = evals[k]["fulfilment"]
             rec[f"cost_utilisation_{names[k]}"] = evals[k]["utilisation"]
-            rec[f"total_{names[k]}"] = evals[k]["total"] if k in feasible else np.nan
+            rec[f"total_{names[k]}"] = evals[k]["total"]
 
         if not feasible:
             rec.update(store_idx=-1, store="REJECTED", rejected=True)
